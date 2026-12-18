@@ -1,38 +1,56 @@
 name: sync-image
 
-# 手动触发：Actions 页面 -> 左侧 sync-image -> Run workflow
 on: workflow_dispatch
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Preflight network
+        run: |
+          echo "=== Docker Hub auth ==="
+          curl -sS -o /dev/null -w "auth.docker.io HTTP=%{http_code}\n" https://auth.docker.io/token
+          echo "=== GitHub releases ==="
+          curl -sS -o /dev/null -w "github.com    HTTP=%{http_code}\n" https://github.com
 
-      # 用 Secrets 运行时生成配置：image-syncer 把镜像从 Docker Hub 流式推到 ACR
-      # 明文只写在临时 runner 上，用完即毁；镜像层不落磁盘，不会爆盘
-      - name: Prepare config
+      # 直接下载并运行官方 image-syncer v1.5.5，不依赖第三方 Action
+      - name: Sync image to ACR
         env:
           ACR_USER: ${{ secrets.ACR_USER }}
           ACR_PASS: ${{ secrets.ACR_PASS }}
           ACR_NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
         run: |
+          set -o pipefail
+
+          VER=v1.5.5
+          wget -q "https://github.com/AliyunContainerService/image-syncer/releases/download/${VER}/image-syncer-${VER}-linux-amd64.tar.gz"
+          tar -xzf "image-syncer-${VER}-linux-amd64.tar.gz"
+          ls -la
+
           mkdir -p cfg
-          cat > cfg/auth.yaml <<EOF
+          # 带引号 heredoc：保留 ${VAR} 占位符，交给 image-syncer 读环境变量展开
+          cat > cfg/auth.yaml <<'EOF'
           registry.cn-hangzhou.aliyuncs.com:
             username: ${ACR_USER}
             password: ${ACR_PASS}
           EOF
+          # 命名空间在 workflow 里展开成明文（非敏感）
           cat > cfg/images.yaml <<EOF
           docker.io/wandb/autoresearch-base:latest: registry.cn-hangzhou.aliyuncs.com/${ACR_NAMESPACE}/autoresearch-base:latest
           EOF
-          echo "--- sync rule ---"
+
+          echo "=== auth (password masked) ==="
+          sed 's/password:.*/password: ******/' cfg/auth.yaml
+          echo "=== images ==="
           cat cfg/images.yaml
 
-      # 社区封装的 image-sync-action，底层即官方 image-syncer，支持增量与自动重试
-      - uses: hhyasdf/image-sync-action@v1.1
-        with:
-          auth_file: ./cfg/auth.yaml
-          images_file: ./cfg/images.yaml
-          version: latest
-          proc: 6
+          # 不传 --arch/--os，避免空值参数；失败时把完整日志再打印一遍
+          ./image-syncer --auth=cfg/auth.yaml --images=cfg/images.yaml \
+            --proc=6 --retries=5 2>&1 | tee sync.log
+          RC=${PIPESTATUS[0]}
+          echo "=== image-syncer exit code: ${RC} ==="
+          if [ "${RC}" -ne 0 ]; then
+            echo "=== full log on failure ==="
+            cat sync.log
+            exit "${RC}"
+          fi
