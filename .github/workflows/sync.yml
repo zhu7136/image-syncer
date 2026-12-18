@@ -13,6 +13,24 @@ jobs:
           echo "=== GitHub releases ==="
           curl -sS -o /dev/null -w "github.com    HTTP=%{http_code}\n" https://github.com
 
+      # 诊断：验证凭证是否为空、能否登录、目标仓库能否创建
+      - name: Diagnose ACR
+        env:
+          ACR_USER: ${{ secrets.ACR_USER }}
+          ACR_PASS: ${{ secrets.ACR_PASS }}
+          ACR_NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
+        run: |
+          REG=registry.cn-shanghai.aliyuncs.com
+          echo "=== secret lengths (not values) ==="
+          echo "ACR_USER   len=${#ACR_USER}"
+          echo "ACR_PASS   len=${#ACR_PASS}"
+          echo "ACR_NS     len=${#ACR_NAMESPACE}  value=${ACR_NAMESPACE}"
+          echo "=== docker login test ==="
+          echo "$ACR_PASS" | docker login "$REG" -u "$ACR_USER" --password-stdin \
+            && echo "LOGIN=OK" || echo "LOGIN=FAILED"
+          echo "=== target repo metadata test (need auth) ==="
+          curl -sS -o /dev/null -w "HEAD /v2/ HTTP=%{http_code}\n" "https://${REG}/v2/"
+
       # 直接下载并运行官方 image-syncer v1.5.5，不依赖第三方 Action
       - name: Sync image to ACR
         env:
@@ -30,13 +48,13 @@ jobs:
           mkdir -p cfg
           # 带引号 heredoc：保留 ${VAR} 占位符，交给 image-syncer 读环境变量展开
           cat > cfg/auth.yaml <<'EOF'
-          registry.cn-hangzhou.aliyuncs.com:
+          registry.cn-shanghai.aliyuncs.com:
             username: ${ACR_USER}
             password: ${ACR_PASS}
           EOF
           # 命名空间在 workflow 里展开成明文（非敏感）
           cat > cfg/images.yaml <<EOF
-          docker.io/wandb/autoresearch-base:latest: registry.cn-hangzhou.aliyuncs.com/${ACR_NAMESPACE}/autoresearch-base:latest
+          docker.io/wandb/autoresearch-base:latest: registry.cn-shanghai.aliyuncs.com/${ACR_NAMESPACE}/autoresearch-base:latest
           EOF
 
           echo "=== auth (password masked) ==="
