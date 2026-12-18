@@ -20,7 +20,7 @@ jobs:
           ACR_PASS: ${{ secrets.ACR_PASS }}
           ACR_NAMESPACE: ${{ secrets.ACR_NAMESPACE }}
         run: |
-          REG=registry.cn-shanghai.aliyuncs.com
+          REG=crpi-cgqbaw82iguzjp55.cn-shanghai.personal.cr.aliyuncs.com
           echo "=== secret lengths (not values) ==="
           echo "ACR_USER   len=${#ACR_USER}"
           echo "ACR_PASS   len=${#ACR_PASS}"
@@ -48,13 +48,13 @@ jobs:
           mkdir -p cfg
           # 带引号 heredoc：保留 ${VAR} 占位符，交给 image-syncer 读环境变量展开
           cat > cfg/auth.yaml <<'EOF'
-          registry.cn-shanghai.aliyuncs.com:
+          crpi-cgqbaw82iguzjp55.cn-shanghai.personal.cr.aliyuncs.com:
             username: ${ACR_USER}
             password: ${ACR_PASS}
           EOF
           # 命名空间在 workflow 里展开成明文（非敏感）
           cat > cfg/images.yaml <<EOF
-          docker.io/wandb/autoresearch-base:latest: registry.cn-shanghai.aliyuncs.com/${ACR_NAMESPACE}/autoresearch-base:latest
+          docker.io/wandb/autoresearch-base:latest: crpi-cgqbaw82iguzjp55.cn-shanghai.personal.cr.aliyuncs.com/${ACR_NAMESPACE}/autoresearch-base:latest
           EOF
 
           echo "=== auth (password masked) ==="
